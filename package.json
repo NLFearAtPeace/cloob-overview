@@ -1,0 +1,21 @@
+{
+  "name": "trackmania-club-overview",
+  "private": true,
+  "description": "A website and Discord bot for any Trackmania club: times, standings, replays, rivalries and a Hall of Fame.",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "fetch": "node scripts/fetch.mjs raw",
+    "merge": "node scripts/merge.mjs raw store",
+    "test": "node test/mock-nadeo.mjs raw-mock",
+    "test:comments": "node test/comments.mjs",
+    "test:portal": "node test/portal.mjs",
+    "test:wrapped": "node test/wrapped.mjs",
+    "test:fame": "node test/achievements.mjs",
+    "test:changelog": "node test/changelog.mjs",
+    "test:funfact": "node test/funfact.mjs",
+    "test:liveranks": "node test/live-ranks.mjs",
+    "test:config": "node test/config.mjs",
+    "test:all": "npm test && npm run test:portal && npm run test:comments && npm run test:fame && npm run test:wrapped && npm run test:changelog && npm run test:funfact && npm run test:liveranks && npm run test:config",
+    "demo": "node demo/serve.mjs"
+  }
+}

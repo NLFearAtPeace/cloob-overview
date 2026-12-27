@@ -1,0 +1,7 @@
+node_modules/
+raw/
+store/
+_site/
+_demo/
+raw-mock/
+.env*

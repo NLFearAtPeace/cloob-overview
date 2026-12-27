@@ -1,0 +1,26 @@
+name: Discord test
+
+# Run by hand (Actions → Discord test → Run workflow) to send a hello
+# message and check the Discord webhook works. Same setup as the notify job
+# in update.yml: only the webhook secret, read-only access to the repo.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  hello:
+    runs-on: ubuntu-latest
+    environment: discord
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Send hello to Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: node scripts/discord.mjs --hello

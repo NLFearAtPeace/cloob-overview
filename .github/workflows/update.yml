@@ -1,0 +1,268 @@
+name: Update portal
+
+on:
+  schedule:
+    # GitHub often skips or delays scheduled runs, so it's asked every 30
+    # minutes and the `due` job below only lets a run through when the site
+    # was last updated over 1 h 50 min ago: about one update every 2 hours.
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+    inputs:
+      weeks:
+        description: Weekly Shorts weeks to fetch (raise it once to backfill history)
+        default: '3'
+      trophy_pages:
+        description: Trophy history pages per member (raise it once to backfill history)
+        default: '2'
+
+# Nothing is allowed unless a job asks for it below.
+permissions: {}
+
+concurrency:
+  group: update-portal
+  cancel-in-progress: false
+
+jobs:
+  due:
+    # Stops until config.json has a club ID. Then, for scheduled runs, says
+    # whether the last website update is old enough for another one. Runs
+    # started by hand always go ahead.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: read
+    timeout-minutes: 2
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Until config.json has a club ID, scheduled runs stop here.
+      - id: club
+        run: node scripts/config.mjs --check
+
+      - id: check
+        if: ${{ steps.club.outputs.set == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != schedule ]; then echo run=true >> "$GITHUB_OUTPUT"; exit 0; fi
+          last=$(gh api "repos/${{ github.repository }}/deployments?environment=github-pages&per_page=1" --jq '.[0].created_at // empty')
+          age=$(( $(date +%s) - $(date -d "${last:-1970-01-01T00:00:00Z}" +%s) ))
+          echo "Last website update: ${last:-never} ($((age / 60)) min ago)"
+          if [ "$age" -ge 6600 ]; then echo run=true; else echo run=false; fi >> "$GITHUB_OUTPUT"
+
+  fetch:
+    # The only job that can read the Nadeo secrets (they live in the `nadeo`
+    # environment, which only the main branch may use). It has read-only
+    # access to the repo and no access to the website.
+    needs: due
+    if: ${{ needs.due.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    environment: nadeo
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Fetch club data
+        env:
+          NADEO_LOGIN: ${{ secrets.NADEO_LOGIN }}
+          NADEO_PASSWORD: ${{ secrets.NADEO_PASSWORD }}
+          WEEKS: ${{ inputs.weeks || '3' }}
+          TROPHY_PAGES: ${{ inputs.trophy_pages || '2' }}
+        run: node scripts/fetch.mjs raw
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raw
+          path: |
+            raw/live.json
+            raw/replay-sources.json
+          retention-days: 3
+
+  replays:
+    # Builds the top-down replays (scripts/replays.mjs) from the ghost and map
+    # files the fetch job found. No Nadeo secrets and read-only repo access:
+    # the files download without a login, and only from Nadeo's hosts.
+    needs: fetch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: raw
+          path: raw
+
+      - name: Load saved replay list
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p store/replays
+          # Only "not there" (404) means a first run. Any other failure stops
+          # this job: going on without the list would drop every older replay.
+          if ! gh api -H 'Accept: application/vnd.github.raw' "repos/${{ github.repository }}/contents/replays/index.json?ref=data" > store/replays/index.json 2> err.txt; then
+            cat err.txt
+            grep -q 'HTTP 404' err.txt || exit 1
+            rm -f store/replays/index.json
+          fi
+
+      - name: Build replays
+        run: node scripts/replays.mjs raw/replay-sources.json store out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: replays
+          path: out/replays
+          retention-days: 3
+
+  publish:
+    # Saves history to the `data` branch and deploys the website.
+    # This job never sees the Nadeo secrets.
+    # Runs even if the replays job failed: the site just keeps its old replays.
+    needs: [fetch, replays]
+    if: ${{ !cancelled() && needs.fetch.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: raw
+          path: raw
+
+      - name: Load saved history
+        run: |
+          if git ls-remote --exit-code --heads origin data > /dev/null; then
+            git fetch --depth=1 origin data:data
+            git worktree add store data
+          else
+            git worktree add --orphan -b data store
+          fi
+
+      - name: Merge new data into history
+        run: |
+          mkdir -p before
+          for f in latest.json seasons weeks; do if [ -e "store/$f" ]; then cp -r "store/$f" before/; fi; done
+          node scripts/merge.mjs raw store
+
+      - name: Work out Discord messages
+        run: node scripts/events.mjs before store events/events.json
+
+      - name: Add new changelog entries
+        # Entries in changelog/ not posted before. Marked as posted on the data
+        # branch only after the deploy below works, so each goes out once,
+        # after the site is live.
+        run: node scripts/changelog.mjs changelog store events/events.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: events
+          path: events/events.json
+          retention-days: 3
+
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.replays.result == 'success' }}
+        with:
+          name: replays
+          path: new-replays
+
+      - name: Add new replays to history
+        if: ${{ needs.replays.result == 'success' }}
+        run: |
+          mkdir -p store/replays
+          cp new-replays/*.json store/replays/
+          node scripts/prune-replays.mjs store/replays
+
+      - name: Save history
+        working-directory: store
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes"
+          else
+            git -c user.name='github-actions[bot]' \
+                -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                commit -q -m "Update data $(date -u +%Y-%m-%dT%H:%MZ)"
+            git push -q origin data
+          fi
+
+      - name: Build site
+        run: |
+          mkdir -p _site/data
+          cp -r site/. _site/
+          cp -r store/latest.json store/seasons store/weeks _site/data/
+          if [ -d store/replays ]; then cp -r store/replays _site/data/; fi
+          # Track outlines and best times for the replay pages.
+          if [ -d _site/data/replays ]; then node scripts/replay-cards.mjs _site/data/replays; fi
+          # The running week's times are secret 48 h after it starts (site copy only).
+          node scripts/secret-times.mjs _site/data
+          # Settings the site reads (only the public address of the comments Worker).
+          node -e "const c=require('./config.json');process.stdout.write(JSON.stringify({commentsApi:c.commentsApi||null}))" > _site/data/site-config.json
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+      - name: Remember posted changelog entries
+        run: |
+          node scripts/changelog.mjs --mark events/events.json store
+          cd store
+          git add -A
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' \
+                -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                commit -q -m "Changelog posted $(date -u +%Y-%m-%dT%H:%MZ)"
+            git push -q origin data
+          fi
+
+  notify:
+    # Posts what's new (scripts/events.mjs) to Discord. The only job that can
+    # read the webhook URL (it lives in the `discord` environment, which only
+    # the main branch may use); it has no other secrets and read-only access.
+    # Does nothing if the webhook isn't set up.
+    needs: publish
+    # Also when the replays job failed: publish has still marked news as posted.
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: discord
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: events
+          path: events
+
+      - name: Post to Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: node scripts/discord.mjs events/events.json

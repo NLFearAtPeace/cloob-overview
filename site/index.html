@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trackmania Club Overview</title>
+  <meta name="description" content="Trackmania club overview: season times, Weekly Shorts, replays, Hall of Fame and Season Wrapped.">
+  <link rel="preload" href="fonts/exo2-italic-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="wrapped.css">
+  <script type="importmap">{ "imports": { "three": "./vendor/three/build/three.module.min.js" } }</script>
+  <link rel="modulepreload" href="dom.js">
+  <link rel="modulepreload" href="logic.js">
+  <link rel="modulepreload" href="social.js">
+  <link rel="modulepreload" href="achievements.js">
+  <link rel="modulepreload" href="rivalry.js">
+  <link rel="modulepreload" href="wrapped-data.js">
+  <link rel="modulepreload" href="wrapped.js">
+  <link rel="modulepreload" href="car.js">
+  <link rel="modulepreload" href="car3d.js">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-inner">
+      <div class="brand">
+        <span class="tag" id="club-tag"></span>
+        <h1 id="club-name">Trackmania Club Overview</h1>
+      </div>
+      <nav class="tabs" aria-label="Sections">
+        <a href="#home" data-tab="home">Home</a>
+        <a href="#season" data-tab="season">Season</a>
+        <a href="#weekly" data-tab="weekly"><span class="wide-only">Weekly </span>Shorts</a>
+        <a href="#replays" data-tab="replays">Replays</a>
+        <a href="#players" data-tab="players">Players</a>
+        <a href="#fame" data-tab="fame"><span class="wide-only">Hall of </span>Fame</a>
+      </nav>
+      <select id="me" class="me-pick" aria-label="Who are you? Your results get highlighted" hidden></select>
+    </div>
+  </header>
+  <main class="wrap" id="view">
+    <div class="loading"></div>
+  </main>
+  <footer class="wrap foot">
+    <span id="updated"></span>
+    <span class="made-by">Made by <a href="https://x.com/deanishes" target="_blank" rel="noopener">Dean Cook</a> · <a href="https://obsidea.com.au/" target="_blank" rel="noopener">OBSIDEA</a></span>
+    <span>Data: Nadeo Live Services &amp; trackmania.io. Car model: <a href="https://sketchfab.com/3d-models/trackmania-2020-carsport-c8b80bfc1ed1427eb37f3eba8d1ecfbf" target="_blank" rel="noopener noreferrer">“trackmania 2020 carsport” by amogusstrikesback2</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. Not affiliated with Nadeo or Ubisoft.</span>
+  </footer>
+  <button type="button" class="news" id="news" hidden>New data is in. Show it</button>
+  <div class="toast" id="toast" role="status"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

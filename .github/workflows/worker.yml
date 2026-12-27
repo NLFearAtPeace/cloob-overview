@@ -1,0 +1,41 @@
+name: Deploy map comments
+
+# Deploys the Cloudflare Worker that stores map comments and reactions
+# (worker/worker.js). Runs when its code changes on main, or by hand.
+# Secrets live in the `cloudflare` environment (limited to main).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - worker/**
+      - scripts/deploy-worker.mjs
+      - .github/workflows/worker.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: cloudflare
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLUB_CODE: ${{ secrets.CLUB_CODE }}
+          ADMIN_CODE: ${{ secrets.ADMIN_CODE }}
+        run: node scripts/deploy-worker.mjs

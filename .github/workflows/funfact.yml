@@ -1,0 +1,38 @@
+name: Fun fact
+
+# Posts a Trackmania history / lore / fun fact to Discord every 48 hours.
+# Cron can't count to 48 hours, so it runs daily at 08:17 UTC (GitHub can
+# start scheduled runs a few hours late) and scripts/funfact.mjs only posts
+# every other day. The facts are in funfacts/facts.md. Run it by hand
+# (Actions → Fun fact → Run workflow) to post the current one now. Same setup as the notify job in
+# update.yml: only the webhook secret, read-only access to the repo.
+on:
+  schedule:
+    - cron: '17 8 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: funfact
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    environment: discord
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Pick a fact
+        run: node scripts/funfact.mjs funfacts/facts.md events/funfact.json ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
+
+      - name: Post to Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: node scripts/discord.mjs events/funfact.json
