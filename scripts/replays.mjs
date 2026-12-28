@@ -150,7 +150,14 @@ async function buildMap(week, m) {
   if (file) {
     const all = runs.flatMap((r) => { const p = []; for (let i = 0; i < r.xyz.length; i += 3) p.push([r.xyz[i], r.xyz[i + 2]]); return p; });
     const xs = all.map((p) => p[0]); const zs = all.map((p) => p[1]);
-    const bbox = [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+    for (let i = 0; i < xs.length; i++) {
+      if (xs[i] < minX) minX = xs[i];
+      if (xs[i] > maxX) maxX = xs[i];
+      if (zs[i] < minZ) minZ = zs[i];
+      if (zs[i] > maxZ) maxZ = zs[i];
+    }
+    const bbox = [minX, minZ, maxX, maxZ];
     try { layer = mapLayer(file, bbox); } catch (e) { console.warn(`::warning::${week.name} map ${m.n}: map sketch failed: ${e.message}`); }
     try { // the author's run, if the map file has it
       const g = readGhostPath(file);
